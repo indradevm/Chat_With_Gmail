@@ -26,3 +26,7 @@ Thumbs.db
 
 .pytest_cache/
 temp/
+
+secrets.toml
+.streamlit/secrets.toml
+test_ui.py

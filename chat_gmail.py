@@ -1,12 +1,6 @@
-
 import os
+import json
 import streamlit as st
-
-# Register custom Gemini providers before importing/initializing the app.
-import gemini_provider
-
-from embedchain import App
-
 
 st.set_page_config(
     page_title="Chat with Gmail",
@@ -14,14 +8,81 @@ st.set_page_config(
     layout="centered",
 )
 
+# Load Gemini API key
+try:
+    if "GEMINI_API_KEY" in st.secrets:
+        os.environ["GEMINI_API_KEY"] = st.secrets["GEMINI_API_KEY"]
+except Exception:
+    pass
+
+import gemini_provider
+from embedchain import App
+from embedchain.loaders.gmail import GmailReader
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
+
+
+# Preserve the original local Gmail authentication method.
+_original_get_credentials = GmailReader._get_credentials
+
+
+def cloud_gmail_credentials():
+    """Use Streamlit Secrets in the cloud, or local OAuth otherwise."""
+
+    try:
+        gmail_secrets = st.secrets["gmail"]
+    except Exception:
+        return _original_get_credentials()
+
+    credentials_info = json.loads(gmail_secrets["credentials_json"])
+    token_info = json.loads(gmail_secrets["token_json"])
+
+    oauth_config = (
+        credentials_info.get("installed")
+        or credentials_info.get("web")
+    )
+
+    if not oauth_config:
+        raise ValueError("Invalid Google OAuth credentials configuration.")
+
+    token_info.setdefault("client_id", oauth_config["client_id"])
+    token_info.setdefault("client_secret", oauth_config["client_secret"])
+    token_info.setdefault(
+        "token_uri",
+        oauth_config.get(
+            "token_uri",
+            "https://oauth2.googleapis.com/token",
+        ),
+    )
+
+    creds = Credentials.from_authorized_user_info(
+        token_info,
+        scopes=GmailReader.SCOPES,
+    )
+
+    if not creds.valid:
+        if creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+        else:
+            raise RuntimeError(
+                "Gmail credentials are invalid. Reauthorize your Google account."
+            )
+
+    return creds
+
+
+GmailReader._get_credentials = staticmethod(cloud_gmail_credentials)
+
 st.title("Chat with your Gmail Inbox")
 st.caption("Ask questions about your emails using Google Gemini.")
+
+if not os.getenv("GEMINI_API_KEY"):
+    st.error("GEMINI_API_KEY is not configured.")
+    st.stop()
 
 
 @st.cache_resource
 def initialize_app():
-    """Initialize Embedchain and ingest Gmail emails once."""
-
     app = App.from_config(
         config={
             "llm": {
@@ -48,15 +109,8 @@ def initialize_app():
         }
     )
 
-    # Ingest inbox emails into the knowledge base.
     app.add("in:inbox", data_type="gmail")
-
     return app
-
-
-if not os.getenv("GEMINI_API_KEY"):
-    st.error("GEMINI_API_KEY is not configured.")
-    st.stop()
 
 
 if st.button("Connect and load Gmail", type="primary"):
@@ -64,9 +118,8 @@ if st.button("Connect and load Gmail", type="primary"):
 
 
 if st.session_state.get("start_chat", False):
-
     try:
-        with st.spinner("Connecting to Gmail and loading your emails..."):
+        with st.spinner("Connecting to Gmail and loading emails..."):
             app = initialize_app()
 
         st.success("Your Gmail knowledge base is ready!")
