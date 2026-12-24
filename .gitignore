@@ -1,38 +1,28 @@
-
-# Python virtual environments
+# Python environments
 .venv/
 .venv312/
 venv/
-
-# Python cache
 __pycache__/
 *.py[cod]
-.pytest_cache/
 
-# Environment variables and API keys
+# Secrets and credentials
 .env
 .env.*
 !.env.example
-
-# Gmail OAuth credentials
 credentials.json
 token.json
+.streamlit/secrets.toml
 
-# ChromaDB vector database
+# Vector database
 chroma_db/
 
-# Temporary files
-*.log
-*.tmp
-temp/
-
-# IDE settings
+# IDE and temporary files
 .vscode/
 .idea/
-
-# OS files
+*.log
+*.tmp
 .DS_Store
 Thumbs.db
 
-# Streamlit secrets
-.streamlit/secrets.toml
+.pytest_cache/
+temp/

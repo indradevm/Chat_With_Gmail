@@ -1,8 +1,9 @@
-
+from embedchain.loaders.gmail import GmailReader
 import os
+import time
 
 from google import genai
-from google.genai import types
+from google.genai import types, errors
 
 from embedchain.config.llm.base import BaseLlmConfig
 from embedchain.config.embedder.google import GoogleAIEmbedderConfig
@@ -18,7 +19,6 @@ if not GEMINI_API_KEY:
 
 
 class GeminiLlm(BaseLlm):
-    """Gemini LLM implementation for Embedchain."""
 
     def __init__(self, config=None):
         super().__init__(config or BaseLlmConfig())
@@ -42,7 +42,6 @@ class GeminiLlm(BaseLlm):
 
 
 class GeminiEmbeddingFunction:
-    """Gemini embedding function compatible with Embedchain."""
 
     def __init__(self, config):
         self.client = genai.Client(api_key=GEMINI_API_KEY)
@@ -50,21 +49,44 @@ class GeminiEmbeddingFunction:
 
     def __call__(self, input):
         texts = [input] if isinstance(input, str) else input
+        all_embeddings = []
 
-        response = self.client.models.embed_content(
-            model=self.model,
-            contents=texts,
-            config=types.EmbedContentConfig(
-                task_type="SEMANTIC_SIMILARITY",
-                output_dimensionality=3072,
-            ),
-        )
+        batch_size = 5
 
-        return [item.values for item in response.embeddings]
+        for start in range(0, len(texts), batch_size):
+            batch = texts[start:start + batch_size]
+
+            while True:
+                try:
+                    response = self.client.models.embed_content(
+                        model=self.model,
+                        contents=batch,
+                        config=types.EmbedContentConfig(
+                            task_type="SEMANTIC_SIMILARITY",
+                            output_dimensionality=3072,
+                        ),
+                    )
+
+                    all_embeddings.extend(
+                        [item.values for item in response.embeddings]
+                    )
+
+                    print(
+                        f"Embedded {len(all_embeddings)}/{len(texts)} chunks"
+                    )
+                    break
+
+                except errors.APIError as error:
+                    if error.code == 429  and retries < 3:
+                        print("Gemini quota reached. Waiting 60 seconds...")
+                        time.sleep(60)
+                    else:
+                        raise
+
+        return all_embeddings
 
 
 class GeminiEmbedder(BaseEmbedder):
-    """Gemini embedding provider for Embedchain."""
 
     def __init__(self, config=None):
         config = config or GoogleAIEmbedderConfig(
@@ -83,9 +105,28 @@ class GeminiEmbedder(BaseEmbedder):
         )
 
 
-# Register our implementations with Embedchain at runtime.
-# This does not modify Embedchain's installed package files.
-
+# Register custom Gemini providers with Embedchain
 LlmFactory.provider_to_class["google"] = "gemini_provider.GeminiLlm"
-
 EmbedderFactory.provider_to_class["google"] = "gemini_provider.GeminiEmbedder"
+
+
+def load_five_emails(self):
+    response = (
+        self.service.users()
+        .messages()
+        .list(
+            userId="me",
+            q=self.query,
+            maxResults=5,
+        )
+        .execute()
+    )
+
+    messages = response.get("messages", [])
+
+    return [
+        self._parse_email(self._get_email(message["id"]))
+        for message in messages
+    ]
+
+GmailReader.load_emails = load_five_emails
