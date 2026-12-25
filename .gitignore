@@ -30,3 +30,11 @@ temp/
 secrets.toml
 .streamlit/secrets.toml
 test_ui.py
+sync_state.json
+
+.env
+credentials.json
+token.json
+token_backup.json
+chroma_db/
+sync_state.json
